@@ -170,6 +170,15 @@
                       <span>结果图</span>
                     </div>
                     <div class="gradient_mode_control">
+                      <el-select
+                        v-model="gradientOperator"
+                        class="gradient_operator_select"
+                        size="small"
+                        @change="handleGradientOperatorChange"
+                      >
+                        <el-option label="中心差分" value="central" />
+                        <el-option label="Sobel" value="sobel" />
+                      </el-select>
                       <span>NMS</span>
                       <el-switch
                         v-model="gradientNmsEnabled"
@@ -413,6 +422,7 @@ const residualImageChange = ref(null)
 const gradientImageRoot = ref(null)
 const gradientImageChange = ref(null)
 const gradientNmsEnabled = ref(false)
+const gradientOperator = ref('central')
 let residualInputImage = null
 let residualOutputImage = null
 
@@ -465,16 +475,19 @@ const updateGradientImages = () => {
     ? alg.gradientMapWithNMS
     : alg.gradientMap
   if (!gradientImageRoot.value) {
-    gradientImageRoot.value = gradientMap(store.imageDataRoot)
+    gradientImageRoot.value = gradientMap(store.imageDataRoot, gradientOperator.value)
   }
-  gradientImageChange.value = gradientMap(store.imageDataResult)
+  gradientImageChange.value = gradientMap(store.imageDataResult, gradientOperator.value)
 }
 
-const handleGradientNmsChange = () => {
+const invalidateGradientImages = () => {
   gradientImageRoot.value = null
   gradientImageChange.value = null
   if (activeAnalysisTab.value === 'gradient') updateGradientImages()
 }
+
+const handleGradientNmsChange = invalidateGradientImages
+const handleGradientOperatorChange = invalidateGradientImages
 
 const updateMinMaxPixelValue = (isRoot, min, max) => {
   if (isRoot) {
@@ -1000,6 +1013,10 @@ input {
   align-items: center;
   gap: 8px;
   font-size: 13px;
+}
+
+.gradient_operator_select {
+  width: 104px;
 }
 
 .channel_select {

@@ -7,6 +7,16 @@ const algargs = {
     gamma:0//伽马亮度
 }
 const channelOffsets = { r: 0, g: 1, b: 2 }
+const sobelKernelX = [
+    -1, 0, 1,
+    -2, 0, 2,
+    -1, 0, 1
+]
+const sobelKernelY = [
+    -1, -2, -1,
+     0,  0,  0,
+     1,  2,  1
+]
 const alg = {
    funcMap : new Map(),
    processFunc(color,func,...args) {
@@ -434,11 +444,15 @@ const alg = {
         return alg.commonFilter(imageData, kernel, kernelSize)
     },
     /**
-     * 计算灰度亮度图的中心差分，供普通梯度图和 NMS 梯度图共用。
+     * 计算亮度图梯度，供普通梯度图和 NMS 梯度图共用。
      * @param {ImageData} imageData
      * @param {boolean} keepComponents 是否保留 Gx、Gy
+     * @param {'central'|'sobel'} operator 梯度算子
      */
-    calculateGradientData(imageData, keepComponents = false) {
+    calculateGradientData(imageData, keepComponents = false, operator = 'central') {
+        if (operator !== 'central' && operator !== 'sobel') {
+            throw new RangeError(`Unsupported gradient operator: ${operator}`)
+        }
         const { width, height, data } = imageData
         const pixelCount = width * height
         const magnitude = new Float32Array(pixelCount)
@@ -453,16 +467,32 @@ const alg = {
 
         for (let y = 0; y < height; y++) {
             for (let x = 0; x < width; x++) {
-                const xL = Math.max(0, x - 1)
-                const xR = Math.min(width - 1, x + 1)
-                const yU = Math.max(0, y - 1)
-                const yD = Math.min(height - 1, y + 1)
-                const leftIndex = (y * width + xL) * 4
-                const rightIndex = (y * width + xR) * 4
-                const upperIndex = (yU * width + x) * 4
-                const lowerIndex = (yD * width + x) * 4
-                const gx = luminanceAt(rightIndex) - luminanceAt(leftIndex)
-                const gy = luminanceAt(lowerIndex) - luminanceAt(upperIndex)
+                let gx = 0
+                let gy = 0
+                if (operator === 'sobel') {
+                    for (let ky = -1; ky <= 1; ky++) {
+                        const sampleY = Math.max(0, Math.min(height - 1, y + ky))
+                        for (let kx = -1; kx <= 1; kx++) {
+                            const sampleX = Math.max(0, Math.min(width - 1, x + kx))
+                            const kernelIndex = (ky + 1) * 3 + (kx + 1)
+                            const sampleIndex = (sampleY * width + sampleX) * 4
+                            const sample = luminanceAt(sampleIndex)
+                            gx += sample * sobelKernelX[kernelIndex]
+                            gy += sample * sobelKernelY[kernelIndex]
+                        }
+                    }
+                } else {
+                    const xL = Math.max(0, x - 1)
+                    const xR = Math.min(width - 1, x + 1)
+                    const yU = Math.max(0, y - 1)
+                    const yD = Math.min(height - 1, y + 1)
+                    const leftIndex = (y * width + xL) * 4
+                    const rightIndex = (y * width + xR) * 4
+                    const upperIndex = (yU * width + x) * 4
+                    const lowerIndex = (yD * width + x) * 4
+                    gx = luminanceAt(rightIndex) - luminanceAt(leftIndex)
+                    gy = luminanceAt(lowerIndex) - luminanceAt(upperIndex)
+                }
                 const value = Math.sqrt(gx * gx + gy * gy)
                 const index = y * width + x
 
@@ -500,9 +530,10 @@ const alg = {
     /**
      * 梯度图
      * @param {ImageData} imageData
+     * @param {'central'|'sobel'} operator
      */
-    gradientMap(imageData) {
-        const gradient = alg.calculateGradientData(imageData)
+    gradientMap(imageData, operator = 'central') {
+        const gradient = alg.calculateGradientData(imageData, false, operator)
         return alg.createGradientImageData(
             gradient.magnitude,
             gradient.width,
@@ -513,15 +544,16 @@ const alg = {
     /**
      * NMS梯度图
      * @param {any} imageData
+     * @param {'central'|'sobel'} operator
      */
-    gradientMapWithNMS(imageData) {
+    gradientMapWithNMS(imageData, operator = 'central') {
         const {
             width,
             height,
             magnitude,
             gxArr,
             gyArr
-        } = alg.calculateGradientData(imageData, true)
+        } = alg.calculateGradientData(imageData, true, operator)
         const nmsArr = new Float32Array(width * height)
         for (let y = 0; y < height; y++) {
             for (let x = 0; x < width; x++) {
