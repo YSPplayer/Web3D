@@ -17,6 +17,12 @@ const sobelKernelY = [
      0,  0,  0,
      1,  2,  1
 ]
+const gaussianKernel3x3 = [
+    1, 2, 1,
+    2, 4, 2,
+    1, 2, 1
+]
+const gaussianKernel3x3Weight = 16
 const alg = {
    funcMap : new Map(),
    processFunc(color,func,...args) {
@@ -458,11 +464,36 @@ const alg = {
         const magnitude = new Float32Array(pixelCount)
         const gxArr = keepComponents ? new Float32Array(pixelCount) : null
         const gyArr = keepComponents ? new Float32Array(pixelCount) : null
-        const luminanceAt = (index) => (
-            data[index] * 0.299 +
-            data[index + 1] * 0.587 +
-            data[index + 2] * 0.114
-        )
+        const luminance = new Float32Array(pixelCount)
+        const smoothedLuminance = new Float32Array(pixelCount)
+
+        for (let i = 0; i < pixelCount; i++) {
+            const index = i * 4
+            luminance[i] = (
+                data[index] * 0.299 +
+                data[index + 1] * 0.587 +
+                data[index + 2] * 0.114
+            )
+        }
+
+        // 固定 3×3 Gaussian 入门核，使用复制边界并保持浮点精度。
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                let sum = 0
+                for (let ky = -1; ky <= 1; ky++) {
+                    const sampleY = Math.max(0, Math.min(height - 1, y + ky))
+                    for (let kx = -1; kx <= 1; kx++) {
+                        const sampleX = Math.max(0, Math.min(width - 1, x + kx))
+                        const kernelIndex = (ky + 1) * 3 + (kx + 1)
+                        sum += (
+                            luminance[sampleY * width + sampleX] *
+                            gaussianKernel3x3[kernelIndex]
+                        )
+                    }
+                }
+                smoothedLuminance[y * width + x] = sum / gaussianKernel3x3Weight
+            }
+        }
         let maxMagnitude = 0
 
         for (let y = 0; y < height; y++) {
@@ -475,8 +506,7 @@ const alg = {
                         for (let kx = -1; kx <= 1; kx++) {
                             const sampleX = Math.max(0, Math.min(width - 1, x + kx))
                             const kernelIndex = (ky + 1) * 3 + (kx + 1)
-                            const sampleIndex = (sampleY * width + sampleX) * 4
-                            const sample = luminanceAt(sampleIndex)
+                            const sample = smoothedLuminance[sampleY * width + sampleX]
                             gx += sample * sobelKernelX[kernelIndex]
                             gy += sample * sobelKernelY[kernelIndex]
                         }
@@ -486,12 +516,14 @@ const alg = {
                     const xR = Math.min(width - 1, x + 1)
                     const yU = Math.max(0, y - 1)
                     const yD = Math.min(height - 1, y + 1)
-                    const leftIndex = (y * width + xL) * 4
-                    const rightIndex = (y * width + xR) * 4
-                    const upperIndex = (yU * width + x) * 4
-                    const lowerIndex = (yD * width + x) * 4
-                    gx = luminanceAt(rightIndex) - luminanceAt(leftIndex)
-                    gy = luminanceAt(lowerIndex) - luminanceAt(upperIndex)
+                    gx = (
+                        smoothedLuminance[y * width + xR] -
+                        smoothedLuminance[y * width + xL]
+                    )
+                    gy = (
+                        smoothedLuminance[yD * width + x] -
+                        smoothedLuminance[yU * width + x]
+                    )
                 }
                 const value = Math.sqrt(gx * gx + gy * gy)
                 const index = y * width + x
