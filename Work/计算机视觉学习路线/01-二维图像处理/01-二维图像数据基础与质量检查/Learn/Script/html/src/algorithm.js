@@ -635,6 +635,177 @@ const alg = {
         return alg.createGradientImageData(nmsArr, width, height, maxN)
     },
     /**
+     * 计算基础 Harris 角点。
+     * 使用 Sobel 的浮点 Gx/Gy 构建 3×3 Gaussian 加权结构张量，
+     * 再通过相对阈值、二维局部 NMS 和最小点间距筛选角点。
+     * @param {ImageData} imageData
+     * @param {{k?: number, thresholdRatio?: number, nmsRadius?: number, minDistance?: number, maxCorners?: number}} options
+     */
+    calculateHarrisCorners(imageData, options = {}) {
+        const parsedK = Number(options.k)
+        const parsedThresholdRatio = Number(options.thresholdRatio)
+        const parsedNmsRadius = Number(options.nmsRadius)
+        const parsedMinDistance = Number(options.minDistance)
+        const parsedMaxCorners = Number(options.maxCorners)
+        const k = Number.isFinite(parsedK)
+            ? Math.max(0.01, Math.min(0.25, parsedK))
+            : 0.04
+        const thresholdRatio = Number.isFinite(parsedThresholdRatio)
+            ? Math.max(0, Math.min(1, parsedThresholdRatio))
+            : 0.01
+        const nmsRadius = Number.isFinite(parsedNmsRadius)
+            ? Math.max(1, Math.floor(parsedNmsRadius))
+            : 1
+        const minDistance = Number.isFinite(parsedMinDistance)
+            ? Math.max(0, parsedMinDistance)
+            : 5
+        const maxCorners = Number.isFinite(parsedMaxCorners)
+            ? Math.max(1, Math.floor(parsedMaxCorners))
+            : 300
+        const {
+            width,
+            height,
+            gxArr,
+            gyArr
+        } = alg.calculateGradientData(imageData, true, 'sobel')
+        const response = new Float32Array(width * height)
+        let maxResponse = 0
+
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                let sxx = 0
+                let syy = 0
+                let sxy = 0
+                for (let ky = -1; ky <= 1; ky++) {
+                    const sampleY = Math.max(0, Math.min(height - 1, y + ky))
+                    for (let kx = -1; kx <= 1; kx++) {
+                        const sampleX = Math.max(0, Math.min(width - 1, x + kx))
+                        const sampleIndex = sampleY * width + sampleX
+                        const kernelIndex = (ky + 1) * 3 + (kx + 1)
+                        const weight = gaussianKernel3x3[kernelIndex] / gaussianKernel3x3Weight
+                        const gx = gxArr[sampleIndex]
+                        const gy = gyArr[sampleIndex]
+                        sxx += weight * gx * gx
+                        syy += weight * gy * gy
+                        sxy += weight * gx * gy
+                    }
+                }
+                const determinant = sxx * syy - sxy * sxy
+                const trace = sxx + syy
+                const value = determinant - k * trace * trace
+                const index = y * width + x
+                response[index] = value
+                if (value > maxResponse) maxResponse = value
+            }
+        }
+
+        if (maxResponse <= 0) {
+            return {
+                width,
+                height,
+                response,
+                maxResponse,
+                threshold: 0,
+                corners: []
+            }
+        }
+
+        const threshold = maxResponse * thresholdRatio
+        const candidates = []
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const index = y * width + x
+                const value = response[index]
+                if (value <= threshold) continue
+                let isLocalMaximum = true
+                const minY = Math.max(0, y - nmsRadius)
+                const maxY = Math.min(height - 1, y + nmsRadius)
+                const minX = Math.max(0, x - nmsRadius)
+                const maxX = Math.min(width - 1, x + nmsRadius)
+                for (let ny = minY; ny <= maxY && isLocalMaximum; ny++) {
+                    for (let nx = minX; nx <= maxX; nx++) {
+                        const neighborIndex = ny * width + nx
+                        if (neighborIndex === index) continue
+                        const neighbor = response[neighborIndex]
+                        if (
+                            neighbor > value ||
+                            (neighbor === value && neighborIndex < index)
+                        ) {
+                            isLocalMaximum = false
+                            break
+                        }
+                    }
+                }
+                if (isLocalMaximum) candidates.push({ x, y, response: value })
+            }
+        }
+
+        candidates.sort((a, b) => b.response - a.response)
+        const corners = []
+        const minDistanceSquared = minDistance * minDistance
+        for (const candidate of candidates) {
+            let isFarEnough = true
+            for (const corner of corners) {
+                const dx = candidate.x - corner.x
+                const dy = candidate.y - corner.y
+                if (dx * dx + dy * dy < minDistanceSquared) {
+                    isFarEnough = false
+                    break
+                }
+            }
+            if (!isFarEnough) continue
+            corners.push(candidate)
+            if (corners.length >= maxCorners) break
+        }
+
+        return {
+            width,
+            height,
+            response,
+            maxResponse,
+            threshold,
+            corners
+        }
+    },
+    /**
+     * 在图像副本上绘制 Harris 角点，不修改算法输入。
+     * @param {ImageData} imageData
+     * @param {{x: number, y: number, response: number}[]} corners
+     */
+    drawCornerPoints(imageData, corners) {
+        const { width, height, data } = imageData
+        const outData = new Uint8ClampedArray(data)
+        const setPixel = (x, y, r, g, b) => {
+            if (x < 0 || x >= width || y < 0 || y >= height) return
+            const index = (y * width + x) * 4
+            outData[index] = r
+            outData[index + 1] = g
+            outData[index + 2] = b
+            outData[index + 3] = 255
+        }
+        const radius = 3
+        for (const corner of corners) {
+            for (let offset = -radius - 1; offset <= radius + 1; offset++) {
+                setPixel(corner.x + offset, corner.y, 24, 32, 45)
+                setPixel(corner.x, corner.y + offset, 24, 32, 45)
+            }
+            for (let offset = -radius; offset <= radius; offset++) {
+                setPixel(corner.x + offset, corner.y, 255, 64, 64)
+                setPixel(corner.x, corner.y + offset, 255, 64, 64)
+            }
+        }
+        return new ImageData(outData, width, height)
+    },
+    /**
+     * Harris 角点可视化入口。
+     * @param {ImageData} imageData
+     * @param {object} options
+     */
+    harrisCornerMap(imageData, options = {}) {
+        const result = alg.calculateHarrisCorners(imageData, options)
+        return alg.drawCornerPoints(imageData, result.corners)
+    },
+    /**
      * 获取残差图
      * @param {any} inputData
      * @param {any} outputData

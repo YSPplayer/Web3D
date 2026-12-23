@@ -149,7 +149,7 @@
               </div>
             </el-tab-pane>
 
-            <el-tab-pane label="梯度图" name="gradient" lazy>
+            <el-tab-pane label="梯度与角点" name="gradient" lazy>
               <div class="analysis_grid">
                 <article class="analysis_card">
                   <div class="analysis_title">
@@ -171,19 +171,58 @@
                     </div>
                     <div class="gradient_mode_control">
                       <el-select
-                        v-model="gradientOperator"
-                        class="gradient_operator_select"
+                        v-model="gradientViewMode"
+                        class="gradient_view_select"
                         size="small"
-                        @change="handleGradientOperatorChange"
+                        @change="handleGradientViewModeChange"
                       >
-                        <el-option label="中心差分" value="central" />
-                        <el-option label="Sobel" value="sobel" />
+                        <el-option label="梯度" value="gradient" />
+                        <el-option label="Harris" value="harris" />
                       </el-select>
-                      <span>NMS</span>
-                      <el-switch
-                        v-model="gradientNmsEnabled"
-                        @change="handleGradientNmsChange"
-                      />
+                      <template v-if="gradientViewMode === 'gradient'">
+                        <el-select
+                          v-model="gradientOperator"
+                          class="gradient_operator_select"
+                          size="small"
+                          @change="handleGradientOperatorChange"
+                        >
+                          <el-option label="中心差分" value="central" />
+                          <el-option label="Sobel" value="sobel" />
+                        </el-select>
+                        <span>NMS</span>
+                        <el-switch
+                          v-model="gradientNmsEnabled"
+                          @change="handleGradientNmsChange"
+                        />
+                      </template>
+                      <template v-else>
+                        <label class="harris_parameter">
+                          <span>k</span>
+                          <el-input-number
+                            v-model="harrisK"
+                            :min="0.01"
+                            :max="0.25"
+                            :step="0.01"
+                            :precision="2"
+                            :controls="false"
+                            size="small"
+                            @change="handleHarrisParameterChange"
+                          />
+                        </label>
+                        <label class="harris_parameter">
+                          <span>阈值</span>
+                          <el-input-number
+                            v-model="harrisThresholdRatio"
+                            :min="0.001"
+                            :max="1"
+                            :step="0.005"
+                            :precision="3"
+                            :controls="false"
+                            size="small"
+                            @change="handleHarrisParameterChange"
+                          />
+                        </label>
+                      </template>
                     </div>
                   </div>
                   <ResidualCanvas
@@ -421,8 +460,11 @@ const imageDatasChange = ref(new Array(256).fill(0))
 const residualImageChange = ref(null)
 const gradientImageRoot = ref(null)
 const gradientImageChange = ref(null)
+const gradientViewMode = ref('gradient')
 const gradientNmsEnabled = ref(false)
 const gradientOperator = ref('central')
+const harrisK = ref(0.04)
+const harrisThresholdRatio = ref(0.01)
 let residualInputImage = null
 let residualOutputImage = null
 
@@ -471,13 +513,21 @@ const setResidualSource = (inputImage, outputImage) => {
 
 const updateGradientImages = () => {
   if (!store.imageDataRoot || !store.imageDataResult) return
-  const gradientMap = gradientNmsEnabled.value
-    ? alg.gradientMapWithNMS
-    : alg.gradientMap
+  const createAnalysisImage = gradientViewMode.value === 'harris'
+    ? (imageData) => alg.harrisCornerMap(imageData, {
+        k: Number(harrisK.value),
+        thresholdRatio: Number(harrisThresholdRatio.value)
+      })
+    : (imageData) => {
+        const gradientMap = gradientNmsEnabled.value
+          ? alg.gradientMapWithNMS
+          : alg.gradientMap
+        return gradientMap(imageData, gradientOperator.value)
+      }
   if (!gradientImageRoot.value) {
-    gradientImageRoot.value = gradientMap(store.imageDataRoot, gradientOperator.value)
+    gradientImageRoot.value = createAnalysisImage(store.imageDataRoot)
   }
-  gradientImageChange.value = gradientMap(store.imageDataResult, gradientOperator.value)
+  gradientImageChange.value = createAnalysisImage(store.imageDataResult)
 }
 
 const invalidateGradientImages = () => {
@@ -488,6 +538,8 @@ const invalidateGradientImages = () => {
 
 const handleGradientNmsChange = invalidateGradientImages
 const handleGradientOperatorChange = invalidateGradientImages
+const handleGradientViewModeChange = invalidateGradientImages
+const handleHarrisParameterChange = invalidateGradientImages
 
 const updateMinMaxPixelValue = (isRoot, min, max) => {
   if (isRoot) {
@@ -1011,12 +1063,30 @@ input {
 .gradient_mode_control {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
   font-size: 13px;
 }
 
+.gradient_view_select {
+  width: 88px;
+}
+
 .gradient_operator_select {
   width: 104px;
+}
+
+.harris_parameter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #526078;
+  font-weight: 600;
+}
+
+.harris_parameter .el-input-number {
+  width: 76px;
 }
 
 .channel_select {
