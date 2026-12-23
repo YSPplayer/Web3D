@@ -635,13 +635,17 @@ const alg = {
         return alg.createGradientImageData(nmsArr, width, height, maxN)
     },
     /**
-     * 计算基础 Harris 角点。
-     * 使用 Sobel 的浮点 Gx/Gy 构建 3×3 Gaussian 加权结构张量，
-     * 再通过相对阈值、二维局部 NMS 和最小点间距筛选角点。
+     * 计算基础角点响应。
+     * Harris 使用 det(M) - k * trace(M)^2；
+     * Shi-Tomasi 使用结构张量的最小特征值。
      * @param {ImageData} imageData
+     * @param {'harris'|'shiTomasi'} method
      * @param {{k?: number, thresholdRatio?: number, nmsRadius?: number, minDistance?: number, maxCorners?: number}} options
      */
-    calculateHarrisCorners(imageData, options = {}) {
+    calculateCornerPoints(imageData, method = 'harris', options = {}) {
+        if (method !== 'harris' && method !== 'shiTomasi') {
+            throw new RangeError(`Unsupported corner method: ${method}`)
+        }
         const parsedK = Number(options.k)
         const parsedThresholdRatio = Number(options.thresholdRatio)
         const parsedNmsRadius = Number(options.nmsRadius)
@@ -690,9 +694,17 @@ const alg = {
                         sxy += weight * gx * gy
                     }
                 }
-                const determinant = sxx * syy - sxy * sxy
                 const trace = sxx + syy
-                const value = determinant - k * trace * trace
+                let value = 0
+                if (method === 'shiTomasi') {
+                    const delta = Math.sqrt(
+                        Math.max(0, (sxx - syy) * (sxx - syy) + 4 * sxy * sxy)
+                    )
+                    value = (trace - delta) / 2
+                } else {
+                    const determinant = sxx * syy - sxy * sxy
+                    value = determinant - k * trace * trace
+                }
                 const index = y * width + x
                 response[index] = value
                 if (value > maxResponse) maxResponse = value
@@ -768,6 +780,22 @@ const alg = {
         }
     },
     /**
+     * Harris 角点。
+     * @param {ImageData} imageData
+     * @param {object} options
+     */
+    calculateHarrisCorners(imageData, options = {}) {
+        return alg.calculateCornerPoints(imageData, 'harris', options)
+    },
+    /**
+     * Shi-Tomasi 角点（最小特征值法）。
+     * @param {ImageData} imageData
+     * @param {object} options
+     */
+    calculateShiTomasiCorners(imageData, options = {}) {
+        return alg.calculateCornerPoints(imageData, 'shiTomasi', options)
+    },
+    /**
      * 在图像副本上绘制 Harris 角点，不修改算法输入。
      * @param {ImageData} imageData
      * @param {{x: number, y: number, response: number}[]} corners
@@ -803,6 +831,15 @@ const alg = {
      */
     harrisCornerMap(imageData, options = {}) {
         const result = alg.calculateHarrisCorners(imageData, options)
+        return alg.drawCornerPoints(imageData, result.corners)
+    },
+    /**
+     * Shi-Tomasi 角点可视化入口。
+     * @param {ImageData} imageData
+     * @param {object} options
+     */
+    shiTomasiCornerMap(imageData, options = {}) {
+        const result = alg.calculateShiTomasiCorners(imageData, options)
         return alg.drawCornerPoints(imageData, result.corners)
     },
     /**

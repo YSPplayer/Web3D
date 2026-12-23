@@ -178,6 +178,7 @@
                       >
                         <el-option label="梯度" value="gradient" />
                         <el-option label="Harris" value="harris" />
+                        <el-option label="Shi-Tomasi" value="shiTomasi" />
                       </el-select>
                       <template v-if="gradientViewMode === 'gradient'">
                         <el-select
@@ -196,7 +197,7 @@
                         />
                       </template>
                       <template v-else>
-                        <label class="harris_parameter">
+                        <label v-if="gradientViewMode === 'harris'" class="harris_parameter">
                           <span>k</span>
                           <el-input-number
                             v-model="harrisK"
@@ -206,20 +207,18 @@
                             :precision="2"
                             :controls="false"
                             size="small"
-                            @change="handleHarrisParameterChange"
                           />
                         </label>
                         <label class="harris_parameter">
                           <span>阈值</span>
                           <el-input-number
-                            v-model="harrisThresholdRatio"
+                            v-model="cornerThresholdRatio"
                             :min="0.001"
                             :max="1"
                             :step="0.005"
                             :precision="3"
                             :controls="false"
                             size="small"
-                            @change="handleHarrisParameterChange"
                           />
                         </label>
                       </template>
@@ -464,7 +463,7 @@ const gradientViewMode = ref('gradient')
 const gradientNmsEnabled = ref(false)
 const gradientOperator = ref('central')
 const harrisK = ref(0.04)
-const harrisThresholdRatio = ref(0.01)
+const cornerThresholdRatio = ref(0.01)
 let residualInputImage = null
 let residualOutputImage = null
 
@@ -513,11 +512,18 @@ const setResidualSource = (inputImage, outputImage) => {
 
 const updateGradientImages = () => {
   if (!store.imageDataRoot || !store.imageDataResult) return
-  const createAnalysisImage = gradientViewMode.value === 'harris'
-    ? (imageData) => alg.harrisCornerMap(imageData, {
-        k: Number(harrisK.value),
-        thresholdRatio: Number(harrisThresholdRatio.value)
-      })
+  const isCornerMode = gradientViewMode.value !== 'gradient'
+  const createAnalysisImage = isCornerMode
+    ? (imageData) => {
+        const options = {
+          thresholdRatio: Number(cornerThresholdRatio.value)
+        }
+        if (gradientViewMode.value === 'harris') {
+          options.k = Number(harrisK.value)
+          return alg.harrisCornerMap(imageData, options)
+        }
+        return alg.shiTomasiCornerMap(imageData, options)
+      }
     : (imageData) => {
         const gradientMap = gradientNmsEnabled.value
           ? alg.gradientMapWithNMS
@@ -539,7 +545,6 @@ const invalidateGradientImages = () => {
 const handleGradientNmsChange = invalidateGradientImages
 const handleGradientOperatorChange = invalidateGradientImages
 const handleGradientViewModeChange = invalidateGradientImages
-const handleHarrisParameterChange = invalidateGradientImages
 
 const updateMinMaxPixelValue = (isRoot, min, max) => {
   if (isRoot) {
@@ -579,6 +584,12 @@ const refreshActiveAnalysis = (refreshRoot = false) => {
 watch(activeAnalysisTab, () => refreshActiveAnalysis(true))
 watch(residualChangeChannel, () => {
   if (activeAnalysisTab.value === 'residual') updateResidualImage()
+})
+watch(harrisK, () => {
+  if (gradientViewMode.value === 'harris') invalidateGradientImages()
+})
+watch(cornerThresholdRatio, () => {
+  if (gradientViewMode.value !== 'gradient') invalidateGradientImages()
 })
 
 const barStyleRoot = computed(() => ({
@@ -1070,7 +1081,7 @@ input {
 }
 
 .gradient_view_select {
-  width: 88px;
+  width: 112px;
 }
 
 .gradient_operator_select {
