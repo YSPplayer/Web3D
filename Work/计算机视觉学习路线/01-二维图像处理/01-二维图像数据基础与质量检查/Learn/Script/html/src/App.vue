@@ -239,9 +239,9 @@
                       <span class="color_mark original"></span>
                       <span>原图</span>
                     </div>
-                    <span>Otsu 阈值 {{ otsuRoot?.threshold ?? '—' }}</span>
+                    <span v-if="segmentationMode === 'otsu'">Otsu 阈值 {{ segmentationRoot?.threshold ?? '—' }}</span>
                   </div>
-                  <ResidualCanvas style="margin: 0.5rem;" :image-data="otsuRoot?.imageData" />
+                  <ResidualCanvas style="margin: 0.5rem;" :image-data="segmentationRoot?.imageData" />
                 </article>
                 <article class="analysis_card">
                   <div class="analysis_title">
@@ -249,9 +249,25 @@
                       <span class="color_mark result"></span>
                       <span>结果图</span>
                     </div>
-                    <span>Otsu 阈值 {{ otsuChange?.threshold ?? '—' }}</span>
+                    <div class="gradient_mode_control">
+                      <el-select v-model="segmentationMode" size="small" style="width: 126px" aria-label="分割方法">
+                        <el-option label="Otsu" value="otsu" />
+                        <el-option label="自适应均值" value="adaptiveMean" />
+                      </el-select>
+                      <span v-if="segmentationMode === 'otsu'">阈值 {{ segmentationChange?.threshold ?? '—' }}</span>
+                      <template v-else>
+                        <el-select v-model="adaptiveBlockSize" size="small" style="width: 84px" aria-label="窗口尺寸">
+                          <el-option v-for="size in [3, 7, 15, 31]" :key="size" :label="size + '×' + size" :value="size" />
+                        </el-select>
+                        <label class="harris_parameter">
+                          <span>C</span>
+                          <el-input-number v-model="adaptiveC" :min="-255" :max="255" :step="1"
+                            :controls="false" size="small" aria-label="偏置 C" />
+                        </label>
+                      </template>
+                    </div>
                   </div>
-                  <ResidualCanvas style="margin: 0.5rem;" :image-data="otsuChange?.imageData" />
+                  <ResidualCanvas style="margin: 0.5rem;" :image-data="segmentationChange?.imageData" />
                 </article>
               </div>
             </el-tab-pane>
@@ -483,8 +499,11 @@ const imageDatasChange = ref(new Array(256).fill(0))
 const residualImageChange = ref(null)
 const gradientImageRoot = ref(null)
 const gradientImageChange = ref(null)
-const otsuRoot = ref(null)
-const otsuChange = ref(null)
+const segmentationMode = ref('otsu')
+const adaptiveBlockSize = ref(3)
+const adaptiveC = ref(0)
+const segmentationRoot = ref(null)
+const segmentationChange = ref(null)
 const gradientViewMode = ref('gradient')
 const gradientNmsEnabled = ref(false)
 const gradientOperator = ref('central')
@@ -606,14 +625,20 @@ const refreshActiveAnalysis = (refreshRoot = false) => {
     updateGradientImages()
   } else if (activeAnalysisTab.value === 'segmentation') {
     if (!store.imageDataRoot || !store.imageDataResult) return
-    if (refreshRoot || !otsuRoot.value) {
-      otsuRoot.value = alg.otsuSegmentation(store.imageDataRoot)
+    const segment = segmentationMode.value === 'otsu'
+      ? alg.otsuSegmentation
+      : image => alg.adaptiveMeanSegmentation(image, adaptiveBlockSize.value, adaptiveC.value ?? 0)
+    if (refreshRoot || !segmentationRoot.value) {
+      segmentationRoot.value = segment(store.imageDataRoot)
     }
-    otsuChange.value = alg.otsuSegmentation(store.imageDataResult)
+    segmentationChange.value = segment(store.imageDataResult)
   }
 }
 
 watch(activeAnalysisTab, () => refreshActiveAnalysis(true))
+watch([segmentationMode, adaptiveBlockSize, adaptiveC], () => {
+  if (activeAnalysisTab.value === 'segmentation') refreshActiveAnalysis(true)
+})
 watch(residualChangeChannel, () => {
   if (activeAnalysisTab.value === 'residual') updateResidualImage()
 })

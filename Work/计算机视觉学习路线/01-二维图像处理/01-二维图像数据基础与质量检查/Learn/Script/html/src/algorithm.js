@@ -1022,20 +1022,76 @@ const alg = {
     },
     otsuSegmentation(imageData) {
         const gray = alg.grayWeightedAverage(imageData)
-        const { width, height, data } = gray
         const threshold = alg.findOtsuThreshold(gray)
+        const mask = new Uint8Array(gray.width * gray.height)
+        for (let p = 0; p < mask.length; p++) {
+            const i = p * 4
+            if (threshold !== null && gray.data[i + 3] !== 0 && gray.data[i] > threshold) {
+                mask[p] = 1
+            }
+        }
+        return { threshold, mask, imageData: alg.maskToImageData(gray, mask) }
+    },
+    /**
+     * 局部均值自适应阈值。边界只计算图内像素，完全透明的像素不参与均值。
+     */
+    adaptiveMeanSegmentation(imageData, blockSize = 3, c = 0) {
+        if (!Number.isInteger(blockSize) || blockSize < 3 || blockSize % 2 === 0) {
+            throw new RangeError('blockSize must be an odd integer >= 3')
+        }
+        if (!Number.isFinite(c)) throw new RangeError('C must be finite')
+        const gray = alg.grayWeightedAverage(imageData)
+        const { width, height, data } = gray
         const mask = new Uint8Array(width * height)
+        const radius = Math.floor(blockSize / 2)
+
+        // 积分图额外留一行一列零值，方便用四个角计算窗口的灰度和与有效像素数。
+        const stride = width + 1
+        const sums = new Float64Array(stride * (height + 1))
+        const counts = new Uint32Array(sums.length)
+        for (let y = 0; y < height; y++) {
+            let rowSum = 0
+            let rowCount = 0
+            for (let x = 0; x < width; x++) {
+                const i = (y * width + x) * 4
+                if (data[i + 3] !== 0) {
+                    rowSum += data[i]
+                    rowCount++
+                }
+                const index = (y + 1) * stride + x + 1
+                sums[index] = sums[index - stride] + rowSum
+                counts[index] = counts[index - stride] + rowCount
+            }
+        }
+
+        for (let y = 0; y < height; y++) {
+            const top = Math.max(0, y - radius) * stride
+            const bottom = Math.min(height, y + radius + 1) * stride
+            for (let x = 0; x < width; x++) {
+                const p = y * width + x
+                if (data[p * 4 + 3] === 0) continue
+                const left = Math.max(0, x - radius)
+                const right = Math.min(width, x + radius + 1)
+                const sum = sums[bottom + right] - sums[bottom + left]
+                    - sums[top + right] + sums[top + left]
+                const count = counts[bottom + right] - counts[bottom + left]
+                    - counts[top + right] + counts[top + left]
+                const threshold = sum / count - c
+                mask[p] = data[p * 4] >= threshold ? 1 : 0
+            }
+        }
+        return { mask, imageData: alg.maskToImageData(gray, mask) }
+    },
+    maskToImageData(imageData, mask) {
+        const { width, height, data } = imageData
         const display = new ImageData(width, height)
         for (let p = 0; p < mask.length; p++) {
             const i = p * 4
-            if (threshold !== null && data[i + 3] !== 0 && data[i] > threshold) {
-                mask[p] = 1
-            }
             const value = mask[p] * 255
             display.data[i] = display.data[i + 1] = display.data[i + 2] = value
             display.data[i + 3] = data[i + 3]
         }
-        return { threshold, mask, imageData: display }
+        return display
     },
     /**
      * 执行一个可序列化的离散操作，供预览和全尺寸导出共同使用
