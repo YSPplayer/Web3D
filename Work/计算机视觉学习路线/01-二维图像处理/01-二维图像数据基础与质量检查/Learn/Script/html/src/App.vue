@@ -231,6 +231,30 @@
                 </article>
               </div>
             </el-tab-pane>
+            <el-tab-pane label="阈值与分割" name="segmentation" lazy>
+              <div class="analysis_grid">
+                <article class="analysis_card">
+                  <div class="analysis_title">
+                    <div class="analysis_name">
+                      <span class="color_mark original"></span>
+                      <span>原图</span>
+                    </div>
+                    <span>Otsu 阈值 {{ otsuRoot?.threshold ?? '—' }}</span>
+                  </div>
+                  <ResidualCanvas style="margin: 0.5rem;" :image-data="otsuRoot?.imageData" />
+                </article>
+                <article class="analysis_card">
+                  <div class="analysis_title">
+                    <div class="analysis_name">
+                      <span class="color_mark result"></span>
+                      <span>结果图</span>
+                    </div>
+                    <span>Otsu 阈值 {{ otsuChange?.threshold ?? '—' }}</span>
+                  </div>
+                  <ResidualCanvas style="margin: 0.5rem;" :image-data="otsuChange?.imageData" />
+                </article>
+              </div>
+            </el-tab-pane>
           </el-tabs>
         </div>
       </section>
@@ -459,6 +483,8 @@ const imageDatasChange = ref(new Array(256).fill(0))
 const residualImageChange = ref(null)
 const gradientImageRoot = ref(null)
 const gradientImageChange = ref(null)
+const otsuRoot = ref(null)
+const otsuChange = ref(null)
 const gradientViewMode = ref('gradient')
 const gradientNmsEnabled = ref(false)
 const gradientOperator = ref('central')
@@ -578,6 +604,12 @@ const refreshActiveAnalysis = (refreshRoot = false) => {
     updateResidualImage()
   } else if (activeAnalysisTab.value === 'gradient') {
     updateGradientImages()
+  } else if (activeAnalysisTab.value === 'segmentation') {
+    if (!store.imageDataRoot || !store.imageDataResult) return
+    if (refreshRoot || !otsuRoot.value) {
+      otsuRoot.value = alg.otsuSegmentation(store.imageDataRoot)
+    }
+    otsuChange.value = alg.otsuSegmentation(store.imageDataResult)
   }
 }
 

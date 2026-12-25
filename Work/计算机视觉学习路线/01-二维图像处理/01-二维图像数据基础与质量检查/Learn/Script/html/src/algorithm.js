@@ -984,6 +984,60 @@ const alg = {
         return new ImageData(outData, width, height)
     },
     /**
+     * Otsu 全局阈值：低灰度组 <= t，高灰度组 > t。
+     * 完全透明的像素不参与统计，无法分成两组时返回 null。
+     */
+    findOtsuThreshold(grayImage) {
+        const { data } = grayImage
+        const histogram = new Uint32Array(256)
+        let count = 0
+        let total = 0
+        for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3] === 0) continue
+            histogram[data[i]]++
+            count++
+            total += data[i]
+        }
+
+        let threshold = null
+        let maxVariance = 0
+        let count0 = 0
+        let sum0 = 0
+        for (let t = 0; t < 255; t++) {
+            count0 += histogram[t]
+            sum0 += t * histogram[t]
+            const count1 = count - count0
+            if (count0 === 0 || count1 === 0) continue
+
+            const mean0 = sum0 / count0
+            const mean1 = (total - sum0) / count1
+            const variance = (count0 / count) * (count1 / count) * (mean0 - mean1) ** 2
+            // 同分时保留最先遇到的阈值。
+            if (variance > maxVariance) {
+                maxVariance = variance
+                threshold = t
+            }
+        }
+        return threshold
+    },
+    otsuSegmentation(imageData) {
+        const gray = alg.grayWeightedAverage(imageData)
+        const { width, height, data } = gray
+        const threshold = alg.findOtsuThreshold(gray)
+        const mask = new Uint8Array(width * height)
+        const display = new ImageData(width, height)
+        for (let p = 0; p < mask.length; p++) {
+            const i = p * 4
+            if (threshold !== null && data[i + 3] !== 0 && data[i] > threshold) {
+                mask[p] = 1
+            }
+            const value = mask[p] * 255
+            display.data[i] = display.data[i + 1] = display.data[i + 2] = value
+            display.data[i + 3] = data[i + 3]
+        }
+        return { threshold, mask, imageData: display }
+    },
+    /**
      * 执行一个可序列化的离散操作，供预览和全尺寸导出共同使用
      */
     applyOperation(imageData, operation) {
