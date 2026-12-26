@@ -283,8 +283,18 @@
                       <el-button size="small" :disabled="!segmentationChange" @click="applyMorphology('open')">开运算</el-button>
                       <el-button size="small" :disabled="!segmentationChange" @click="applyMorphology('close')">闭运算</el-button>
                     </el-button-group>
+                    <el-button class="component_button" size="small" :disabled="!segmentationChange"
+                      :type="showComponents ? 'primary' : 'default'" :aria-pressed="showComponents"
+                      @click="showComponents = !showComponents">
+                      连通域{{ componentResult ? ' ' + componentResult.count : '' }}
+                    </el-button>
+                    <el-select v-if="showComponents" v-model="connectivity" class="connectivity_select"
+                      size="small" aria-label="连通方式">
+                      <el-option label="4 连通" :value="4" />
+                      <el-option label="8 连通" :value="8" />
+                    </el-select>
                     <el-button class="reset_button" circle aria-label="复位掩膜" title="复位掩膜"
-                      :disabled="!currentMask" @click="currentMask = null">
+                      :disabled="!currentMask && !showComponents" @click="resetMask">
                       <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6" />
                       </svg>
@@ -529,6 +539,18 @@ const segmentationRoot = ref(null)
 const segmentationChange = ref(null)
 const morphologyShape = ref('square')
 const currentMask = ref(null)
+const showComponents = ref(false)
+const connectivity = ref(8)
+const resetMask = () => {
+  currentMask.value = null
+  showComponents.value = false
+}
+const componentResult = computed(() => {
+  const result = segmentationChange.value
+  if (!result || !showComponents.value || activeAnalysisTab.value !== 'segmentation') return null
+  const { mask, imageData } = result
+  return alg.connectedComponents(currentMask.value ?? mask, imageData.width, imageData.height, connectivity.value)
+})
 const applyMorphology = (operation) => {
   const result = segmentationChange.value
   if (!result) return
@@ -540,6 +562,9 @@ const applyMorphology = (operation) => {
 const segmentationOutputView = computed(() => {
   const result = segmentationChange.value
   if (!result || activeAnalysisTab.value !== 'segmentation') return null
+  if (componentResult.value) {
+    return alg.componentLabelsToImageData(result.imageData, componentResult.value.labels)
+  }
   return currentMask.value ? alg.maskToImageData(result.imageData, currentMask.value) : result.imageData
 })
 const gradientViewMode = ref('gradient')
@@ -654,7 +679,7 @@ const updateRenderState = (target, imageData, channel) => {
 const invalidateSegmentation = (resetRoot = false) => {
   if (resetRoot) segmentationRoot.value = null
   segmentationChange.value = null
-  currentMask.value = null
+  resetMask()
 }
 
 const refreshActiveAnalysis = (refreshRoot = false) => {
@@ -1207,6 +1232,24 @@ input {
 .morphology_composite {
   grid-column: 2;
   grid-row: 2;
+}
+
+.component_button.el-button {
+  grid-column: 1;
+  grid-row: 2;
+  margin: 0;
+}
+
+.connectivity_select {
+  grid-column: 3;
+  grid-row: 2;
+  width: 92px;
+}
+
+.morphology_controls .reset_button {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
 }
 
 .gradient_view_select {

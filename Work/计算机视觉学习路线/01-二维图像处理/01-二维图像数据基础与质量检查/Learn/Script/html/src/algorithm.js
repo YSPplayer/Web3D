@@ -1134,6 +1134,69 @@ const alg = {
         }
         return output
     },
+    /**
+     * 按行扫描二值掩膜，用广度优先搜索为每个连通区域分配编号。
+     * 背景为 0，前景编号从 1 开始。
+     */
+    connectedComponents(mask, width, height, connectivity = 8) {
+        if (connectivity !== 4 && connectivity !== 8) {
+            throw new RangeError('Connectivity must be 4 or 8')
+        }
+        if (mask.length !== width * height) throw new RangeError('Invalid mask size')
+
+        const labels = new Int32Array(mask.length)
+        const queue = new Int32Array(mask.length)
+        let count = 0
+        for (let start = 0; start < mask.length; start++) {
+            if (mask[start] !== 1 || labels[start] !== 0) continue
+            count++
+            let head = 0
+            let tail = 0
+            labels[start] = count
+            queue[tail++] = start
+
+            while (head < tail) {
+                const index = queue[head++]
+                const x = index % width
+                const y = Math.floor(index / width)
+                for (let dy = -1; dy <= 1; dy++) {
+                    const ny = y + dy
+                    if (ny < 0 || ny >= height) continue
+                    for (let dx = -1; dx <= 1; dx++) {
+                        if (connectivity === 4 && dx !== 0 && dy !== 0) continue
+                        const nx = x + dx
+                        if (nx < 0 || nx >= width) continue
+                        const neighbor = ny * width + nx
+                        if (mask[neighbor] !== 1 || labels[neighbor] !== 0) continue
+                        // 入队时立即标记，避免同一个像素重复入队。
+                        labels[neighbor] = count
+                        queue[tail++] = neighbor
+                    }
+                }
+            }
+        }
+        return { labels, count }
+    },
+    componentLabelsToImageData(imageData, labels) {
+        const { width, height, data } = imageData
+        const display = new ImageData(width, height)
+        const colors = [
+            [64, 158, 255], [255, 162, 53], [53, 204, 145], [237, 91, 140],
+            [170, 121, 255], [255, 219, 78], [49, 210, 222], [255, 105, 67]
+        ]
+        for (let p = 0; p < labels.length; p++) {
+            const i = p * 4
+            const label = labels[p]
+            if (label > 0) {
+                const color = colors[(label - 1) % colors.length]
+                display.data[i] = color[0]
+                display.data[i + 1] = color[1]
+                display.data[i + 2] = color[2]
+            }
+            display.data[i + 3] = data[i + 3]
+        }
+        return display
+    },
     maskToImageData(imageData, mask) {
         const { width, height, data } = imageData
         const display = new ImageData(width, height)
