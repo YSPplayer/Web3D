@@ -1146,6 +1146,7 @@ const alg = {
 
         const labels = new Int32Array(mask.length)
         const queue = new Int32Array(mask.length)
+        const isolatedPixels = []
         let count = 0
         for (let start = 0; start < mask.length; start++) {
             if (mask[start] !== 1 || labels[start] !== 0) continue
@@ -1174,8 +1175,10 @@ const alg = {
                     }
                 }
             }
+            // 每个像素只入队一次，搜索结束时 tail 就是当前区域的面积。
+            if (tail === 1) isolatedPixels.push(start)
         }
-        return { labels, count }
+        return { labels, count, isolatedPixels }
     },
     componentLabelsToImageData(imageData, labels) {
         const { width, height, data } = imageData

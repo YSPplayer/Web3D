@@ -293,12 +293,16 @@
                       <el-option label="4 连通" :value="4" />
                       <el-option label="8 连通" :value="8" />
                     </el-select>
-                    <el-button class="reset_button" circle aria-label="复位掩膜" title="复位掩膜"
-                      :disabled="!currentMask && !showComponents" @click="resetMask">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6" />
-                      </svg>
-                    </el-button>
+                    <div class="mask_actions">
+                      <el-button size="small" :disabled="!segmentationChange"
+                        :title="connectivity + ' 连通 · 删除单像素区域'" @click="removeIsolatedPixels">去孤立点</el-button>
+                      <el-button class="reset_button" circle aria-label="复位掩膜" title="复位掩膜"
+                        :disabled="!currentMask && !showComponents" @click="resetMask">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6" />
+                        </svg>
+                      </el-button>
+                    </div>
                   </div>
                   <ResidualCanvas style="margin: 0.5rem;" :image-data="segmentationOutputView" />
                 </article>
@@ -545,12 +549,20 @@ const resetMask = () => {
   currentMask.value = null
   showComponents.value = false
 }
-const componentResult = computed(() => {
+const labelCurrentMask = () => {
   const result = segmentationChange.value
-  if (!result || !showComponents.value || activeAnalysisTab.value !== 'segmentation') return null
+  if (!result || activeAnalysisTab.value !== 'segmentation') return null
   const { mask, imageData } = result
   return alg.connectedComponents(currentMask.value ?? mask, imageData.width, imageData.height, connectivity.value)
-})
+}
+const componentResult = computed(() => showComponents.value ? labelCurrentMask() : null)
+const removeIsolatedPixels = () => {
+  const result = componentResult.value ?? labelCurrentMask()
+  if (!result?.isolatedPixels.length) return
+  const mask = (currentMask.value ?? segmentationChange.value.mask).slice()
+  for (const index of result.isolatedPixels) mask[index] = 0
+  currentMask.value = mask
+}
 const applyMorphology = (operation) => {
   const result = segmentationChange.value
   if (!result) return
@@ -1246,10 +1258,16 @@ input {
   width: 92px;
 }
 
-.morphology_controls .reset_button {
+.mask_actions {
   grid-column: 3;
   grid-row: 1;
-  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mask_actions .reset_button {
+  margin-left: 0;
 }
 
 .gradient_view_select {
