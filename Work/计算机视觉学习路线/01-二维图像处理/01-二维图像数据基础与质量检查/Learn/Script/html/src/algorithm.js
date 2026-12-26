@@ -1082,6 +1082,58 @@ const alg = {
         }
         return { mask, imageData: alg.maskToImageData(gray, mask) }
     },
+    /**
+     * 二值形态学，使用中心对称的 3×3 结构元素，图外按背景 0 处理。
+     */
+    binaryMorphology(mask, width, height, operation, shape = 'square') {
+        if (operation === 'open' || operation === 'close') {
+            const first = operation === 'open' ? 'erode' : 'dilate'
+            const second = operation === 'open' ? 'dilate' : 'erode'
+            const intermediate = alg.binaryMorphology(mask, width, height, first, shape)
+            return alg.binaryMorphology(intermediate, width, height, second, shape)
+        }
+        if (operation !== 'erode' && operation !== 'dilate') {
+            throw new RangeError('Unsupported morphology operation')
+        }
+        if (shape !== 'square' && shape !== 'cross' && shape !== 'vertical') {
+            throw new RangeError('Unsupported structuring element')
+        }
+        if (mask.length !== width * height) throw new RangeError('Invalid mask size')
+
+        const offsets = []
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if (shape === 'cross' && dx !== 0 && dy !== 0) continue
+                if (shape === 'vertical' && dx !== 0) continue
+                offsets.push([dx, dy])
+            }
+        }
+
+        const output = new Uint8Array(mask.length)
+        const erode = operation === 'erode'
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                let value = erode ? 1 : 0
+                for (const [dx, dy] of offsets) {
+                    const nx = x + dx
+                    const ny = y + dy
+                    const inside = nx >= 0 && nx < width && ny >= 0 && ny < height
+                    const foreground = inside && mask[ny * width + nx] === 1
+                    // 腐蚀遇到背景、膨胀遇到前景时即可确定结果。
+                    if (erode && !foreground) {
+                        value = 0
+                        break
+                    }
+                    if (!erode && foreground) {
+                        value = 1
+                        break
+                    }
+                }
+                output[y * width + x] = value
+            }
+        }
+        return output
+    },
     maskToImageData(imageData, mask) {
         const { width, height, data } = imageData
         const display = new ImageData(width, height)

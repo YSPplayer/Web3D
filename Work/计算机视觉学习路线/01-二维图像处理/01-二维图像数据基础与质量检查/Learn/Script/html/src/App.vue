@@ -239,7 +239,9 @@
                       <span class="color_mark original"></span>
                       <span>原图</span>
                     </div>
-                    <span v-if="segmentationMode === 'otsu'">Otsu 阈值 {{ segmentationRoot?.threshold ?? '—' }}</span>
+                    <span v-if="segmentationMode === 'otsu'">
+                      Otsu 阈值 {{ segmentationRoot?.threshold ?? '—' }}
+                    </span>
                   </div>
                   <ResidualCanvas style="margin: 0.5rem;" :image-data="segmentationRoot?.imageData" />
                 </article>
@@ -267,7 +269,28 @@
                       </template>
                     </div>
                   </div>
-                  <ResidualCanvas style="margin: 0.5rem;" :image-data="segmentationChange?.imageData" />
+                  <div class="morphology_controls">
+                    <el-select v-model="morphologyShape" size="small" style="width: 106px" aria-label="3×3 结构元素">
+                      <el-option label="3×3 方形" value="square" />
+                      <el-option label="3×3 十字" value="cross" />
+                      <el-option label="3×3 竖线" value="vertical" />
+                    </el-select>
+                    <el-button-group>
+                      <el-button size="small" :disabled="!segmentationChange" @click="applyMorphology('erode')">腐蚀</el-button>
+                      <el-button size="small" :disabled="!segmentationChange" @click="applyMorphology('dilate')">膨胀</el-button>
+                    </el-button-group>
+                    <el-button-group class="morphology_composite">
+                      <el-button size="small" :disabled="!segmentationChange" @click="applyMorphology('open')">开运算</el-button>
+                      <el-button size="small" :disabled="!segmentationChange" @click="applyMorphology('close')">闭运算</el-button>
+                    </el-button-group>
+                    <el-button class="reset_button" circle aria-label="复位掩膜" title="复位掩膜"
+                      :disabled="!currentMask" @click="currentMask = null">
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6" />
+                      </svg>
+                    </el-button>
+                  </div>
+                  <ResidualCanvas style="margin: 0.5rem;" :image-data="segmentationOutputView" />
                 </article>
               </div>
             </el-tab-pane>
@@ -504,6 +527,21 @@ const adaptiveBlockSize = ref(3)
 const adaptiveC = ref(0)
 const segmentationRoot = ref(null)
 const segmentationChange = ref(null)
+const morphologyShape = ref('square')
+const currentMask = ref(null)
+const applyMorphology = (operation) => {
+  const result = segmentationChange.value
+  if (!result) return
+  const { mask, imageData } = result
+  currentMask.value = alg.binaryMorphology(
+    currentMask.value ?? mask, imageData.width, imageData.height, operation, morphologyShape.value
+  )
+}
+const segmentationOutputView = computed(() => {
+  const result = segmentationChange.value
+  if (!result || activeAnalysisTab.value !== 'segmentation') return null
+  return currentMask.value ? alg.maskToImageData(result.imageData, currentMask.value) : result.imageData
+})
 const gradientViewMode = ref('gradient')
 const gradientNmsEnabled = ref(false)
 const gradientOperator = ref('central')
@@ -613,6 +651,12 @@ const updateRenderState = (target, imageData, channel) => {
   updateMinMaxPixelValue(isRoot, min, max)
 }
 
+const invalidateSegmentation = (resetRoot = false) => {
+  if (resetRoot) segmentationRoot.value = null
+  segmentationChange.value = null
+  currentMask.value = null
+}
+
 const refreshActiveAnalysis = (refreshRoot = false) => {
   if (activeAnalysisTab.value === 'histogram') {
     if (refreshRoot) {
@@ -628,15 +672,18 @@ const refreshActiveAnalysis = (refreshRoot = false) => {
     const segment = segmentationMode.value === 'otsu'
       ? alg.otsuSegmentation
       : image => alg.adaptiveMeanSegmentation(image, adaptiveBlockSize.value, adaptiveC.value ?? 0)
-    if (refreshRoot || !segmentationRoot.value) {
+    if (!segmentationRoot.value) {
       segmentationRoot.value = segment(store.imageDataRoot)
     }
-    segmentationChange.value = segment(store.imageDataResult)
+    if (!segmentationChange.value) {
+      segmentationChange.value = segment(store.imageDataResult)
+    }
   }
 }
 
 watch(activeAnalysisTab, () => refreshActiveAnalysis(true))
 watch([segmentationMode, adaptiveBlockSize, adaptiveC], () => {
+  invalidateSegmentation(true)
   if (activeAnalysisTab.value === 'segmentation') refreshActiveAnalysis(true)
 })
 watch(residualChangeChannel, () => {
@@ -666,6 +713,7 @@ const render = () => {
   updateAlgorithmArgs()
   const imageData = alg.render(store.imageDataShot)
   store.imageDataResult = imageData
+  invalidateSegmentation()
   drawImageData(canvasChange.value, imageData)
   setResidualSource(store.imageDataShot, imageData)
   refreshActiveAnalysis()
@@ -687,6 +735,7 @@ const processOneRender = (operation) => {
   updateAlgorithmArgs()
   const resultImage = alg.render(committedImage)
   store.imageDataResult = resultImage
+  invalidateSegmentation()
   drawImageData(canvasChange.value, resultImage)
   setResidualSource(inputImage, committedImage)
   refreshActiveAnalysis()
@@ -743,6 +792,7 @@ const resetData = (fullImageData, previewImageData) => {
   store.imageDataRoot = previewImageData
   store.imageDataShot = cloneImageData(previewImageData)
   store.imageDataResult = cloneImageData(previewImageData)
+  invalidateSegmentation(true)
   store.operations = []
   gradientImageRoot.value = null
   gradientImageChange.value = null
@@ -1135,6 +1185,28 @@ input {
   flex-wrap: wrap;
   gap: 8px;
   font-size: 13px;
+}
+
+.morphology_controls {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  justify-content: end;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 12px 0;
+}
+
+.morphology_controls .el-button-group {
+  display: flex;
+}
+
+.morphology_controls .el-button-group .el-button {
+  flex: 1;
+}
+
+.morphology_composite {
+  grid-column: 2;
+  grid-row: 2;
 }
 
 .gradient_view_select {
