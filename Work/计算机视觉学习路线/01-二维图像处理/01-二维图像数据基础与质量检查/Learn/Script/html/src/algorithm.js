@@ -1200,6 +1200,62 @@ const alg = {
         }
         return display
     },
+    /**
+     * 沿前景方格的暴露边追踪闭环。顶点使用画布网格坐标，
+     * 像素 (x, y) 的左上角是 (x, y)，右下角是 (x+1, y+1)。
+     */
+    traceContours(mask, width, height) {
+        if (mask.length !== width * height) throw new RangeError('Invalid mask size')
+        const stride = width + 1
+        const edges = []
+        const outgoing = new Map()
+        // 方向按顺时针编号：右、下、左、上。前景始终在行进方向右侧。
+        const addEdge = (start, end, direction) => {
+            const edge = { start, end, direction, used: false }
+            edges.push(edge)
+            if (!outgoing.has(start)) outgoing.set(start, [])
+            outgoing.get(start).push(edge)
+        }
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const p = y * width + x
+                if (mask[p] !== 1) continue
+                const tl = y * stride + x
+                const tr = tl + 1
+                const bl = tl + stride
+                const br = bl + 1
+                if (y === 0 || mask[p - width] === 0) addEdge(tl, tr, 0)
+                if (x === width - 1 || mask[p + 1] === 0) addEdge(tr, br, 1)
+                if (y === height - 1 || mask[p + width] === 0) addEdge(br, bl, 2)
+                if (x === 0 || mask[p - 1] === 0) addEdge(bl, tl, 3)
+            }
+        }
+
+        const contours = []
+        for (const first of edges) {
+            if (first.used) continue
+            const points = []
+            let twiceArea = 0
+            let edge = first
+            do {
+                edge.used = true
+                const x = edge.start % stride
+                const y = Math.floor(edge.start / stride)
+                points.push({ x, y })
+                twiceArea += x * Math.floor(edge.end / stride) - y * (edge.end % stride)
+                if (edge.end === first.start) break
+
+                const next = outgoing.get(edge.end)
+                // 对角接触时优先右转，分别绕过两个前景方格。
+                const right = (edge.direction + 1) % 4
+                edge = next.find(e => !e.used && e.direction === right) ?? next.find(e => !e.used)
+            } while (edge)
+            if (!edge) throw new Error('Unclosed contour')
+            // y 向下时，顺时针外轮廓的有向面积为正。
+            contours.push({ points, isHole: twiceArea < 0 })
+        }
+        return contours
+    },
     maskToImageData(imageData, mask) {
         const { width, height, data } = imageData
         const display = new ImageData(width, height)

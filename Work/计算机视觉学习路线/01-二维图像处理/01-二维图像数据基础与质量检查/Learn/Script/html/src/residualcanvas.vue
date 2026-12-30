@@ -17,6 +17,10 @@ const props = defineProps({
     type: Object,
     default: null
   },
+  contours: {
+    type: Array,
+    default: null
+  },
   staticBlack: {
     type: Boolean,
     default: false
@@ -53,10 +57,27 @@ const drawImageData = (imageData = props.imageData) => {
   const offsetY = (targetCanvas.height - drawHeight) / 2
 
   targetContext.drawImage(sourceCanvas, offsetX, offsetY, drawWidth, drawHeight)
+  if (!props.contours?.length) return
+
+  targetContext.save()
+  targetContext.translate(offsetX, offsetY)
+  targetContext.scale(scale, scale)
+  targetContext.lineWidth = 2 / scale
+  for (const { points, isHole } of props.contours) {
+    targetContext.beginPath()
+    targetContext.moveTo(points[0].x, points[0].y)
+    for (let i = 1; i < points.length; i++) {
+      targetContext.lineTo(points[i].x, points[i].y)
+    }
+    targetContext.closePath()
+    targetContext.strokeStyle = isHole ? '#1677ff' : '#ff4242'
+    targetContext.stroke()
+  }
+  targetContext.restore()
 }
 
 watch(
-  [() => props.imageData, () => props.staticBlack],
+  [() => props.imageData, () => props.staticBlack, () => props.contours],
   () => drawImageData()
 )
 

@@ -283,12 +283,19 @@
                       <el-button size="small" :disabled="!segmentationChange" @click="applyMorphology('open')">开运算</el-button>
                       <el-button size="small" :disabled="!segmentationChange" @click="applyMorphology('close')">闭运算</el-button>
                     </el-button-group>
-                    <el-button class="component_button" size="small" :disabled="!segmentationChange"
-                      :type="showComponents ? 'primary' : 'default'" :aria-pressed="showComponents"
-                      @click="showComponents = !showComponents">
-                      连通域{{ componentResult ? ' ' + componentResult.count : '' }}
-                    </el-button>
-                    <el-select v-if="showComponents" v-model="connectivity" class="connectivity_select"
+                    <el-button-group class="mask_views">
+                      <el-button size="small" :disabled="!segmentationChange"
+                        :type="maskView === 'components' ? 'primary' : 'default'" :aria-pressed="maskView === 'components'"
+                        @click="maskView = maskView === 'components' ? 'mask' : 'components'">
+                        连通域{{ componentResult ? ' ' + componentResult.count : '' }}
+                      </el-button>
+                      <el-button size="small" :disabled="!segmentationChange"
+                        :type="maskView === 'contours' ? 'primary' : 'default'" :aria-pressed="maskView === 'contours'"
+                        @click="maskView = maskView === 'contours' ? 'mask' : 'contours'">
+                        轮廓{{ contours ? ' ' + contours.length : '' }}
+                      </el-button>
+                    </el-button-group>
+                    <el-select v-if="maskView === 'components'" v-model="connectivity" class="connectivity_select"
                       size="small" aria-label="连通方式">
                       <el-option label="4 连通" :value="4" />
                       <el-option label="8 连通" :value="8" />
@@ -297,14 +304,14 @@
                       <el-button size="small" :disabled="!segmentationChange"
                         :title="connectivity + ' 连通 · 删除单像素区域'" @click="removeIsolatedPixels">去孤立点</el-button>
                       <el-button class="reset_button" circle aria-label="复位掩膜" title="复位掩膜"
-                        :disabled="!currentMask && !showComponents" @click="resetMask">
+                        :disabled="!currentMask && maskView === 'mask'" @click="resetMask">
                         <svg viewBox="0 0 24 24" aria-hidden="true">
                           <path d="M20 11a8 8 0 1 0-2.34 5.66M20 5v6h-6" />
                         </svg>
                       </el-button>
                     </div>
                   </div>
-                  <ResidualCanvas style="margin: 0.5rem;" :image-data="segmentationOutputView" />
+                  <ResidualCanvas style="margin: 0.5rem;" :image-data="segmentationOutputView" :contours="contours" />
                 </article>
               </div>
             </el-tab-pane>
@@ -543,11 +550,11 @@ const segmentationRoot = ref(null)
 const segmentationChange = ref(null)
 const morphologyShape = ref('square')
 const currentMask = ref(null)
-const showComponents = ref(false)
+const maskView = ref('mask')
 const connectivity = ref(8)
 const resetMask = () => {
   currentMask.value = null
-  showComponents.value = false
+  maskView.value = 'mask'
 }
 const labelCurrentMask = () => {
   const result = segmentationChange.value
@@ -555,7 +562,13 @@ const labelCurrentMask = () => {
   const { mask, imageData } = result
   return alg.connectedComponents(currentMask.value ?? mask, imageData.width, imageData.height, connectivity.value)
 }
-const componentResult = computed(() => showComponents.value ? labelCurrentMask() : null)
+const componentResult = computed(() => maskView.value === 'components' ? labelCurrentMask() : null)
+const contours = computed(() => {
+  const result = segmentationChange.value
+  if (!result || maskView.value !== 'contours' || activeAnalysisTab.value !== 'segmentation') return null
+  const { mask, imageData } = result
+  return alg.traceContours(currentMask.value ?? mask, imageData.width, imageData.height)
+})
 const removeIsolatedPixels = () => {
   const result = componentResult.value ?? labelCurrentMask()
   if (!result?.isolatedPixels.length) return
@@ -1246,10 +1259,9 @@ input {
   grid-row: 2;
 }
 
-.component_button.el-button {
+.mask_views {
   grid-column: 1;
   grid-row: 2;
-  margin: 0;
 }
 
 .connectivity_select {
